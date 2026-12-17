@@ -5,7 +5,8 @@ Writes python3-requirements.json from requirements.txt and
 addons/python3-<slug>.json from the requirements in addons/addons.json. Each
 module installs PyPI wheels for Freedesktop 26.08 (Python 3.14, x86_64),
 pinned by URL and SHA-256. Noarch wheels get x-checker-data, so the update
-workflow can follow them between regenerations.
+workflow can follow them between regenerations, unless they require an exact
+version of a wheel with native code, which the checker can't follow.
 """
 
 import json
@@ -51,8 +52,56 @@ def canonical_name(package):
     return re.sub(r"[-_.]+", "-", package["metadata"]["name"]).lower()
 
 
+def is_noarch(package):
+    return package["download_info"]["url"].endswith("-none-any.whl")
+
+
+def exact_pins(package):
+    """Names of the packages that a package requires at exactly one version.
+
+    Requirements of extras count only when the extra was requested; yt-dlp,
+    for example, pins all its dependencies in an extra that isn't installed.
+    """
+    extras = {re.sub(r"[-_.]+", "-", extra).lower()
+              for extra in package.get("requested_extras", [])}
+    pins = set()
+    for requirement in package["metadata"].get("requires_dist", []):
+        requirement, _, marker = requirement.partition(";")
+        match = re.fullmatch(
+            r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*\(?\s*===?\s*[^\s,()]+\s*\)?\s*",
+            requirement)
+        if not match:
+            continue
+        needed = {re.sub(r"[-_.]+", "-", extra).lower()
+                  for extra in re.findall(r"""extra\s*==\s*['"]([^'"]+)['"]""", marker)}
+        if not needed or needed & extras:
+            pins.add(re.sub(r"[-_.]+", "-", match[1]).lower())
+    return pins
+
+
+def unfollowable(packages):
+    """Noarch packages that must move in step with a native wheel.
+
+    The update checker only follows noarch wheels. If one of them requires an
+    exact version of a native wheel, or the other way round, as psycopg does
+    with psycopg-binary, updating it alone breaks the import; both are then
+    left to regeneration.
+    """
+    native = {canonical_name(p) for p in packages if not is_noarch(p)}
+    pinned = set()
+    for package in packages:
+        name = canonical_name(package)
+        pins = exact_pins(package)
+        if is_noarch(package) and pins & native:
+            pinned.add(name)
+        elif name in native:
+            pinned |= pins - native
+    return pinned
+
+
 def write_module(packages, path, name, prefix):
     sources = []
+    pinned = unfollowable(packages)
     for package in sorted(packages, key=canonical_name):
         url = package["download_info"]["url"]
         source = {
@@ -66,7 +115,7 @@ def write_module(packages, path, name, prefix):
         filename = urlsplit(url).path.rsplit("/", 1)[1]
         if unquote(filename) != filename:
             source["dest-filename"] = unquote(filename)
-        if filename.endswith("-none-any.whl"):
+        if is_noarch(package) and canonical_name(package) not in pinned:
             source["x-checker-data"] = {
                 "type": "pypi",
                 "name": canonical_name(package),

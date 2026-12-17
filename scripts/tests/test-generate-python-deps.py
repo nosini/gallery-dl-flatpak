@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test the requirement parsing of scripts/generate-python-deps.py offline."""
+"""Test scripts/generate-python-deps.py offline."""
 import importlib.util
 from pathlib import Path
 import tempfile
@@ -49,6 +49,62 @@ class RequirementLinesTest(unittest.TestCase):
             self.parse("gallery-dl", "requests>=2  # for the API"),
             ["gallery-dl", "requests>=2"],
         )
+
+
+def wheel(name, version, native=False, requires=(), extras=None):
+    tag = "cp314-cp314-manylinux2014_x86_64" if native else "py3-none-any"
+    package = {
+        "metadata": {"name": name, "version": version, "requires_dist": list(requires)},
+        "download_info": {"url": f"https://host/{name.replace('-', '_')}-{version}-{tag}.whl"},
+    }
+    if extras is not None:
+        package["requested_extras"] = extras
+    return package
+
+
+class UnfollowableTest(unittest.TestCase):
+    def setUp(self):
+        self.module = load_script()
+
+    def test_noarch_pinned_to_native_is_left_to_regeneration(self):
+        packages = [
+            wheel("psycopg", "3.3.6", extras=["binary"], requires=[
+                'psycopg-binary==3.3.6; implementation_name != "pypy" and extra == "binary"',
+                'psycopg-c==3.3.6; implementation_name != "pypy" and extra == "c"',
+                "typing-extensions>=4.6; python_version < '3.13'",
+            ]),
+            wheel("psycopg-binary", "3.3.6", native=True),
+        ]
+        self.assertEqual(self.module.unfollowable(packages), {"psycopg"})
+
+    def test_native_pinning_noarch_is_left_to_regeneration(self):
+        packages = [
+            wheel("core", "1.0", native=True, requires=["Helper_Lib (==1.0)"]),
+            wheel("helper-lib", "1.0"),
+        ]
+        self.assertEqual(self.module.unfollowable(packages), {"helper-lib"})
+
+    def test_pins_of_unrequested_extras_and_ranges_are_ignored(self):
+        packages = [
+            wheel("yt-dlp", "2026.12.12", extras=["default"], requires=[
+                "brotli; implementation_name == 'cpython' and extra == 'default'",
+                "websockets>=13.0; extra == 'default'",
+                "yt-dlp-ejs==0.9.0; extra == 'default'",
+                "brotli==1.2.1; implementation_name == 'cpython' and extra == 'pin'",
+                "websockets==17.4; extra == 'pin'",
+            ]),
+            wheel("yt-dlp-ejs", "0.9.0"),
+            wheel("brotli", "1.2.1", native=True),
+            wheel("websockets", "17.4", native=True),
+        ]
+        self.assertEqual(self.module.unfollowable(packages), set())
+
+    def test_exact_pin_without_requested_extras(self):
+        packages = [
+            wheel("psycopg", "3.3.6", requires=['psycopg-binary==3.3.6; extra == "binary"']),
+            wheel("psycopg-binary", "3.3.6", native=True),
+        ]
+        self.assertEqual(self.module.unfollowable(packages), set())
 
 
 if __name__ == "__main__":

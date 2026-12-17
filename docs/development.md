@@ -432,7 +432,10 @@ every Monday at 05:17 UTC, and on manual runs. It follows the
 `x-checker-data` of the sources: every pure-Python wheel through PyPI, with
 gallery-dl as the main source, and the mkvmerge AppImage and source archive
 through the download pages. Wheels with native code have no checker; they
-are updated by regenerating the Python modules (below). If anything is
+are updated by regenerating the Python modules (below). The same applies to
+pure-Python wheels that require an exact version of a native wheel, such as
+psycopg with psycopg-binary, because updating one of them alone breaks the
+import. If anything is
 newer, the workflow updates the pins, adds a release to the metainfo file
 when gallery-dl changed, pushes the change to the `update/upstream` branch,
 opens a pull request and starts the Flatpak build of that branch. Its result
@@ -484,7 +487,8 @@ The script resolves the newest versions with pip for Python 3.14 on x86_64,
 using wheels only. It resolves gallery-dl first, then everything together
 with gallery-dl's versions fixed, then each add-on against those versions,
 leaving out what gallery-dl already brings. It gives every pure-Python wheel
-`x-checker-data`. If gallery-dl's version changes, add a release to the
+`x-checker-data`, except those that require an exact version of a native
+wheel in the same module, or that such a wheel requires exactly. If gallery-dl's version changes, add a release to the
 metainfo file, or the installed-app checks fail.
 
 This package doesn't use flatpak-pip-generator: the generator always
