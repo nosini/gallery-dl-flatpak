@@ -27,6 +27,8 @@
 - `scripts/prepare-repository.sh`: signs tested builds for publishing.
 - `scripts/update-upstream.sh`: turns the update checker's changes into a
   pull request, preserving fixes on an open update branch.
+- `scripts/release-update.sh`: tags a merged update and starts its
+  publishing build.
 - `scripts/tests/`: tests for the publishing and update scripts and the
   Python dependency generator.
 - `scripts/bundle-addons.sh`: writes a single-file bundle of each add-on.
@@ -439,8 +441,19 @@ import. If anything is
 newer, the workflow updates the pins, adds a release to the metainfo file
 when gallery-dl changed, pushes the change to the `update/upstream` branch,
 opens a pull request and starts the Flatpak build of that branch. Its result
-shows on the pull request. After merging, push a version tag at the
-merged commit to build and publish the update.
+shows on the pull request.
+
+Merging the pull request releases the update. With `PUBLISH_FLATPAK` set,
+`.github/workflows/release-update.yml` tags the merge commit and starts the
+publishing build of that tag, which publishes the repository and creates the
+GitHub Release like a pushed tag. The tag is `v` followed by the newest
+version in the metainfo file, such as `v1.32.19`. When that tag exists
+already, as after an update of the dependencies or add-ons alone, the merge
+becomes the next packaging revision, such as `v1.32.19-1`. To release a
+merged update again, for example after a failed build, run **Release
+update** manually with the pull request's number; it reuses a tag already on
+the merge commit. Set the variable `RELEASE_UPDATES` to `false` to tag
+updates by hand instead.
 
 The workflow needs **Allow GitHub Actions to create and approve pull
 requests** under **Settings → Actions → General**.
@@ -450,9 +463,11 @@ the pending commit, creates its pull request and starts its build.
 
 To merge updates without review, set the variable `AUTO_MERGE_UPDATES` to
 `true`. The workflow then waits for the build and merges the pull request
-when the build, the installed-app checks and the keyring test pass. Push
-a version tag afterwards to ship it. A failed build leaves the pull
-request open.
+when the build, the installed-app checks and the keyring test pass. A merge
+made by a workflow doesn't start other workflows, so the update workflow
+starts **Release update** itself. With publishing enabled, upstream releases
+are then published without anyone reviewing them. A failed build leaves the
+pull request open.
 
 Changes pushed to `update/upstream` by anyone but the workflow are kept:
 while its pull request is open, later runs add newer releases on top of
