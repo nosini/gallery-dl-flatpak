@@ -66,11 +66,14 @@ if git diff --quiet -- "$APP_ID.metainfo.xml"; then
 else
   title="Update $APP_NAME to $version"
 fi
+# GitHub limits descriptions to 65536 characters. Progress displays redraw one
+# very long line, so keep only its final state, and cut other long lines.
 {
   echo 'flatpak-external-data-checker found these changes:'
   echo
   echo '```'
-  grep -vE '^\s*$' "$log" | tail -n 40
+  sed -E 's/\r+$//; s/.*\r//; s/\x1b\[[0-9;]*[A-Za-z]//g' "$log" \
+    | grep -vE '^\s*$' | tail -n 40 | cut -c1-300
   echo '```'
   echo
   echo 'Check the build of this branch, and try its bundle artifact, before merging.'

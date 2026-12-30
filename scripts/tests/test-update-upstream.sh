@@ -28,6 +28,12 @@ case "$1 $2" in
       echo 'GitHub Actions is not permitted to create pull requests.' >&2
       exit 1
     fi
+    while [[ "$1" != --body-file ]]; do shift; done
+    cp "$2" "$TEST_DIR/body"
+    if (( $(wc -m < "$2") > 65536 )); then
+      echo 'Body is too long (maximum is 65536 characters)' >&2
+      exit 1
+    fi
     echo 7 > "$TEST_DIR/open-pr"
     ;;
 esac
@@ -53,6 +59,9 @@ fi
 if ! grep -qx "version: $1" eu.nosini.Example.yml; then
   sed -i "s/^version: .*/version: $1/" eu.nosini.Example.yml
   sed -i "s|<releases>|<releases>\\n<release version=\"$1\"/>|" eu.nosini.Example.metainfo.xml
+  # Like flatpak-node-generator, redraw one line, and print a long one.
+  for i in $(seq 500); do printf '\r%200s\rGenerating packages [%d/500]' '' "$i"; done
+  printf '\n%s\n' "$(printf '%70000s' '' | tr ' ' x)"
   echo "Updated to $1"
 fi
 EOF
@@ -99,6 +108,8 @@ git -C "$tmp/origin.git" log -1 --format=%s "$head" | grep -qx 'Update Example t
 [[ -e "$tmp/open-pr" ]] || fail 'no pull request'
 grep -q '^workflow run flatpak.yml --ref update/upstream$' "$tmp/gh.log" || fail 'no build'
 grep -qx "commit=$head" "$tmp/output" || fail 'wrong build commit'
+grep -qx 'Generating packages \[500/500\]' "$tmp/body" || fail 'progress not reduced to its last state'
+grep -qx 'Updated to 2.0' "$tmp/body" || fail 'description lacks the changes'
 grep -qx 'manual=false' "$tmp/output" || fail 'expected manual=false'
 
 # The same release again leaves the branch alone.
